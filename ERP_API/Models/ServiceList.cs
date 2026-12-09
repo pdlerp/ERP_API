@@ -1,0 +1,15 @@
+﻿using ERP_API.Interfaces;
+using ERP_API.Services;
+using System.ComponentModel.Design;
+
+namespace ERP_API.Models
+{
+    public class ServiceList
+    {
+        public static void RegisterServiceList(IServiceCollection services)
+        {
+            services.AddScoped<ILoginService, LoginService>();
+            services.AddScoped<IDenimFabricService, DenimFabricService>();
+        }
+    }
+}

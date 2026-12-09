@@ -1,0 +1,153 @@
+using ERP_API.Interfaces;
+using ERP_API.Models;
+
+namespace ERP_API.Services
+{
+    public class DenimFabricService : IDenimFabricService
+    {
+        private readonly DapperContext<DenimFabricSummary> _context;
+
+        public DenimFabricService(DapperContext<DenimFabricSummary> context)
+        {
+            _context = context;
+        }
+
+        public async Task<DenimFabricSummary?> GetSummary()
+        {
+            string strQuery = $@"
+                SET NOCOUNT ON;
+
+                DECLARE @ReportDate DATE = CAST(GETDATE() AS DATE);
+
+                DECLARE @PreviousDate DATE = DATEADD(DAY, -1, @ReportDate),
+                        @NextDate DATE = DATEADD(DAY, 1, @ReportDate),
+                        @MonthStart DATE = DATEFROMPARTS(YEAR(@ReportDate), MONTH(@ReportDate), 1),
+                        @NextMonthStart DATE = DATEADD(DAY, 1, EOMONTH(@ReportDate));
+
+                DECLARE @InspectionPreviousDay INT,
+                        @InspectionTodayDay INT,
+                        @FabricStoreReceivePreviousDay INT,
+                        @FabricStoreReceiveTodayDay INT,
+                        @FabricStoreDeliveryPreviousDay INT,
+                        @FabricStoreDeliveryTodayDay INT,
+                        @FabricStoreDeliveryMonthly INT;
+
+                -- Inspection Production
+                SELECT
+                    @InspectionPreviousDay = CAST(SUM(CASE WHEN ROLL_INSPDATE < @ReportDate THEN ISNULL(LENGTH_1,0) + ISNULL(LENGTH_2,0) ELSE 0 END) AS INT),
+                    @InspectionTodayDay = CAST(SUM(CASE WHEN ROLL_INSPDATE >= @ReportDate THEN ISNULL(LENGTH_1,0) + ISNULL(LENGTH_2,0) ELSE 0 END) AS INT)
+                FROM {DBSource.PDLERP}..F_PR_INSPECTION_PROCESS_DETAILS
+                WHERE FAB_GRADE = 'A' AND PROCESS_TYPE = 1 AND ROLL_INSPDATE >= @PreviousDate AND ROLL_INSPDATE < @NextDate;
+
+                -- Fabric Store Receive
+                SELECT
+                    @FabricStoreReceivePreviousDay = CAST(SUM(CASE WHEN A.RCVDATE < @ReportDate THEN ISNULL(ID.LENGTH_1,0) + ISNULL(ID.LENGTH_2,0) ELSE 0 END) AS INT),
+                    @FabricStoreReceiveTodayDay = CAST(SUM(CASE WHEN A.RCVDATE >= @ReportDate THEN ISNULL(ID.LENGTH_1,0) + ISNULL(ID.LENGTH_2,0) ELSE 0 END) AS INT)
+                FROM {DBSource.PDLERP}..F_FS_FABRIC_RCV_MASTER A
+                INNER JOIN {DBSource.PDLERP}..F_FS_FABRIC_RCV_DETAILS B ON A.RCVID = B.RCVID
+                INNER JOIN {DBSource.PDLERP}..F_PR_INSPECTION_PROCESS_DETAILS ID ON B.ROLL_ID = ID.ROLL_ID
+                WHERE ID.FAB_GRADE = 'A' AND A.RCVDATE >= @PreviousDate AND A.RCVDATE < @NextDate;
+
+                -- Fabric Store Delivery
+                SELECT
+                    @FabricStoreDeliveryPreviousDay = CAST(SUM(CASE WHEN A.D_CHALLANDATE >= @PreviousDate AND A.D_CHALLANDATE < @ReportDate THEN ISNULL(ID.LENGTH_1,0) + ISNULL(ID.LENGTH_2,0) ELSE 0 END) AS INT),
+                    @FabricStoreDeliveryTodayDay = CAST(SUM(CASE WHEN A.D_CHALLANDATE >= @ReportDate AND A.D_CHALLANDATE < @NextDate THEN ISNULL(ID.LENGTH_1,0) + ISNULL(ID.LENGTH_2,0) ELSE 0 END) AS INT),
+                    @FabricStoreDeliveryMonthly = CAST(SUM(CASE WHEN A.D_CHALLANDATE >= @MonthStart AND A.D_CHALLANDATE < @NextMonthStart THEN ISNULL(ID.LENGTH_1,0) + ISNULL(ID.LENGTH_2,0) ELSE 0 END) AS INT)
+                FROM {DBSource.PDLERP}..F_FS_DELIVERYCHALLAN_PACK_MASTER A
+                INNER JOIN {DBSource.PDLERP}..F_FS_DELIVERYCHALLAN_PACK_DETAILS B ON A.D_CHALLANID = B.D_CHALLANID
+                INNER JOIN {DBSource.PDLERP}..F_FS_FABRIC_RCV_DETAILS RCV ON B.ROLL_NO = RCV.TRNSID
+                INNER JOIN {DBSource.PDLERP}..F_PR_INSPECTION_PROCESS_DETAILS ID ON RCV.ROLL_ID = ID.ROLL_ID
+                WHERE A.DELIVERY_TYPE IN (3,4) AND A.DC_NO IS NOT NULL AND ISNULL(A.CHALLAN_CANCEL,0) = 0 AND ID.FAB_GRADE = 'A'
+                AND A.D_CHALLANDATE >= CASE WHEN @PreviousDate < @MonthStart THEN @PreviousDate ELSE @MonthStart END
+                AND A.D_CHALLANDATE < @NextMonthStart;
+
+                -- Single API response for all four dashboard cards
+                SELECT
+                    ISNULL(@InspectionPreviousDay,0) AS InspectionYesterday,
+                    ISNULL(@InspectionTodayDay,0) AS InspectionToday,
+                    ISNULL(@FabricStoreReceivePreviousDay,0) AS ReceiveYesterday,
+                    ISNULL(@FabricStoreReceiveTodayDay,0) AS ReceiveToday,
+                    ISNULL(@FabricStoreDeliveryPreviousDay,0) AS DeliveryYesterday,
+                    ISNULL(@FabricStoreDeliveryTodayDay,0) AS DeliveryToday,
+                    ISNULL(@FabricStoreDeliveryMonthly,0) AS DeliveryCurrentMonth;
+            ";
+
+            var data = await _context.GetSingleDataAsync<DenimFabricSummary>(strQuery);
+
+            if (data != null)
+            {
+                data.MarketingTeams = await GetMarketingTeamStatus();
+                data.LastSevenDaysDelivery = await GetLastSevenDaysDelivery();
+            }
+
+            return data;
+        }
+        private async Task<List<MarketingTeamStatus>> GetMarketingTeamStatus()
+        {
+            string strQuery = $@"
+                SET NOCOUNT ON;
+
+                DECLARE @Now DATETIME = GETDATE();
+
+                ;WITH TeamSummary AS
+                (
+                    SELECT tm.TEAM_NAME,
+                        TOTAL_PI_QTY = CAST(ISNULL(SUM(CASE WHEN u.UNAME = 'MTR'
+                            THEN pd.QTY * 1.09361 ELSE pd.QTY END), 0) AS DECIMAL(18,0))
+                    FROM {DBSource.PDLERP}..COM_EX_PIMASTER pm
+                    INNER JOIN {DBSource.PDLERP}..COM_EX_PI_DETAILS pd ON pm.PIID = pd.PIID AND SO_STATUS = 1
+                    INNER JOIN {DBSource.PDLERP}..COM_EX_LCDETAILS ld ON ld.PIID = pd.PIID
+                    INNER JOIN {DBSource.PDLERP}..COM_EX_LCINFO li ON li.LCID = ld.LCID
+                    LEFT JOIN {DBSource.PDLERP}..COM_EX_FABSTYLE fs ON fs.STYLEID = pd.STYLEID
+                    LEFT JOIN {DBSource.PDLERP}..RND_FABRICINFO fi ON fi.FABCODE = fs.FABCODE
+                    LEFT JOIN {DBSource.PDLERP}..F_BAS_UNITS u ON u.UID = pd.UNIT
+                    LEFT JOIN {DBSource.PDLERP}..MKT_TEAM mkt ON mkt.MKT_TEAMID = pm.TEAM_PERSONID
+                    INNER JOIN {DBSource.PDLERP}..BAS_TEAMINFO tm ON tm.TEAMID = mkt.TEAMID
+                    WHERE li.LCRCVDATE BETWEEN DATEADD(DAY, -30, @Now) AND @Now
+                    GROUP BY tm.TEAM_NAME
+                )
+                SELECT TEAM_NAME, TOTAL_PI_QTY,
+                    PERCENTAGE = CAST(ISNULL(TOTAL_PI_QTY * 100.0 /
+                        NULLIF(SUM(TOTAL_PI_QTY) OVER(), 0), 0) AS DECIMAL(9,2))
+                FROM TeamSummary
+                ORDER BY TOTAL_PI_QTY DESC, TEAM_NAME;
+            ";
+
+            return await _context.GetDataAsync<MarketingTeamStatus>(strQuery);
+        }
+        private async Task<List<DailyDeliveryStatus>> GetLastSevenDaysDelivery()
+        {
+            string strQuery = $@"
+                SET NOCOUNT ON;
+
+                DECLARE @toDate DATE = CAST(GETDATE() AS DATE);
+                DECLARE @fromDate DATE = DATEADD(DAY, -6, @toDate);
+
+                ;WITH Dates AS
+                (
+                    SELECT DATEADD(DAY, v.n, @fromDate) AS Date1
+                    FROM (VALUES (0),(1),(2),(3),(4),(5),(6)) v(n)
+                ), Delivery AS
+                (
+                    SELECT CAST(A.D_CHALLANDATE AS DATE) AS Date1,
+                           CAST(SUM(ISNULL(D.LENGTH_1,0) + ISNULL(D.LENGTH_2,0)) AS BIGINT) AS DELIVERYQTY
+                    FROM {DBSource.PDLERP}..F_FS_DELIVERYCHALLAN_PACK_MASTER A
+                    INNER JOIN {DBSource.PDLERP}..F_FS_DELIVERYCHALLAN_PACK_DETAILS B ON A.D_CHALLANID = B.D_CHALLANID
+                    INNER JOIN {DBSource.PDLERP}..F_FS_FABRIC_RCV_DETAILS C ON B.ROLL_NO = C.TRNSID
+                    INNER JOIN {DBSource.PDLERP}..F_PR_INSPECTION_PROCESS_DETAILS D ON C.ROLL_ID = D.ROLL_ID
+                    WHERE A.D_CHALLANDATE >= @fromDate
+                        AND A.D_CHALLANDATE < DATEADD(DAY, 1, @toDate)
+                        AND A.DELIVERY_TYPE IN (3,4)
+                        AND ISNULL(A.CHALLAN_CANCEL,0) = 0
+                    GROUP BY CAST(A.D_CHALLANDATE AS DATE)
+                )
+                SELECT DT.Date1, ISNULL(D.DELIVERYQTY,0) AS DELIVERYQTY
+                FROM Dates DT
+                LEFT JOIN Delivery D ON DT.Date1 = D.Date1
+                ORDER BY DT.Date1;
+            ";
+
+            return await _context.GetDataAsync<DailyDeliveryStatus>(strQuery);
+        }
+    }
+}
