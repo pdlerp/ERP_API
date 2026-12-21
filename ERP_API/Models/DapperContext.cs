@@ -23,14 +23,14 @@ namespace ERP_API.Models
         }
 
         #region Get data using following function 
-        public async Task<List<CT>> GetDataAsync<CT>(string query) where CT : class
+        public async Task<List<CT>> GetDataAsync<CT>(string query, object? parameters = null) where CT : class
         {
             try
             {
                 if (Connection.State == ConnectionState.Open) Connection.Close();
 
                 await Connection.OpenAsync();
-                var records = await Connection.QueryAsync<CT>(query);
+                var records = await Connection.QueryAsync<CT>(query, parameters);
                 return records.ToList();
             }
             catch (Exception ex)

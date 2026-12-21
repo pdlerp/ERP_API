@@ -300,5 +300,146 @@ namespace ERP_API.Services
 
             return await _context.GetSingleDataAsync<ProductionOverview>(strQuery, new { EntryDate = entryDate.Date });
         }
+
+        public async Task<List<ProductionTrendPoint>> GetProductionTrend(DateTime entryDate)
+        {
+            string strQuery = $@"
+                SET NOCOUNT ON;
+
+                DECLARE @FirstMonth DATE = DATEADD(MONTH, -5, DATEFROMPARTS(YEAR(@EntryDate), MONTH(@EntryDate), 1));
+                DECLARE @EndExclusive DATE = DATEADD(DAY, 1, @EntryDate);
+
+                ;WITH Months AS
+                (
+                    SELECT DATEADD(MONTH, m.OffsetValue, @FirstMonth) AS MonthStart
+                    FROM (VALUES (0), (1), (2), (3), (4), (5)) m(OffsetValue)
+                ),
+                LCBBeamLengths AS
+                (
+                    SELECT A.SubGroupID, CAST(A.TransactionDate AS DATE) AS ProductionDate,
+                           MIN(ISNULL(D.BeamLength, 0)) AS BeamLength
+                    FROM {DBSource.PDLERP}..LCB_ProductionRopeMaster A
+                    INNER JOIN {DBSource.PDLERP}..LCB_ProductionRopeChilds C
+                        ON A.LCBProductionRopeMasterID = C.LCBProductionRopeMasterID
+                    INNER JOIN {DBSource.PDLERP}..LCB_ProductionRopeProcessChilds D
+                        ON C.LCBProductionRopeChildsID = D.LCBProductionRopeChildsID
+                    WHERE A.TransactionDate >= @FirstMonth AND A.TransactionDate < @EndExclusive
+                        AND ISNULL(C.IsDeleted, 0) = 0 AND ISNULL(D.IsDeleted, 0) = 0
+                    GROUP BY A.LCBProductionRopeMasterID, A.SubGroupID, CAST(A.TransactionDate AS DATE)
+                ),
+                DailyStageProduction AS
+                (
+                    SELECT CAST(B.ProductionChildDate AS DATE) AS ProductionDate, 'Warping' AS StageName,
+                           CAST(ROUND(SUM(ISNULL(B.WarpingLengthChild, 0)) * 1.0936, 0) AS BIGINT) AS Quantity
+                    FROM {DBSource.PDLERP}..War_WarpingProcessRope_DP_Master A
+                    INNER JOIN {DBSource.PDLERP}..War_WarpingProcessRope_DP_Child B
+                        ON A.WarpingRopeMasterID = B.WarpingRopeMasterID AND ISNULL(B.IsDeleted, 0) = 0
+                    WHERE B.ProductionChildDate >= @FirstMonth AND B.ProductionChildDate < @EndExclusive
+                    GROUP BY CAST(B.ProductionChildDate AS DATE)
+
+                    UNION ALL
+
+                    SELECT CAST(B.ProductionChildDate AS DATE), 'Warping',
+                           CAST(ROUND((CAST(SUM(CASE WHEN A.WarpingTypeID = 2005 THEN ISNULL(B.WarpingLengthChild, 0) ELSE 0 END) AS BIGINT)
+                                     + CAST(SUM(CASE WHEN A.WarpingTypeID = 2004 THEN ISNULL(B.WarpingLengthChild, 0) ELSE 0 END) AS BIGINT))
+                                     * 1.0936, 0) AS BIGINT)
+                           + CAST(ROUND(SUM(CASE WHEN A.WarpingTypeID = 2006 THEN ISNULL(B.WarpingLengthChild, 0) ELSE 0 END)
+                                     * 1.0936, 0) AS BIGINT)
+                    FROM {DBSource.PDLERP}..War_WarpingProcess_DP_Master A
+                    INNER JOIN {DBSource.PDLERP}..War_WarpingProcess_DP_Child B
+                        ON A.WarpingMasterID = B.WarpingMasterID AND ISNULL(B.IsDeleted, 0) = 0
+                    WHERE B.ProductionChildDate >= @FirstMonth AND B.ProductionChildDate < @EndExclusive
+                        AND A.WarpingTypeID IN (2004, 2005, 2006)
+                    GROUP BY CAST(B.ProductionChildDate AS DATE)
+
+                    UNION ALL
+
+                    SELECT CAST(B.ProductionChildDate AS DATE), 'Dyeing',
+                           CAST(ROUND(SUM(ISNULL(B.DyeingLengthChild, 0)) * 1.0936, 0) AS BIGINT)
+                    FROM {DBSource.PDLERP}..DYE_ProcessRope_DP_Master A
+                    INNER JOIN {DBSource.PDLERP}..DYE_ProcessRope_DP_Child B
+                        ON A.DyeingProcessRopeMasterID = B.DyeingProcessRopeMasterID AND ISNULL(B.IsDeleted, 0) = 0
+                    WHERE B.ProductionChildDate >= @FirstMonth AND B.ProductionChildDate < @EndExclusive
+                        AND B.RopeMachineID IN (1, 2, 3)
+                    GROUP BY CAST(B.ProductionChildDate AS DATE), CASE WHEN B.RopeMachineID = 1 THEN 1 ELSE 2 END
+
+                    UNION ALL
+
+                    SELECT CAST(B.ProductionChildDate AS DATE), 'Dyeing',
+                           CAST(ROUND(SUM(ISNULL(B.DyeingLengthChild, 0)) * 1.0936, 0) AS BIGINT)
+                    FROM {DBSource.PDLERP}..DYE_SlasherDyeing_DP_Master A
+                    INNER JOIN {DBSource.PDLERP}..DYE_SlasherDyeing_DP_Child B
+                        ON A.SlasherDyeingMasterID = B.SlasherDyeingMasterID AND ISNULL(B.IsDeleted, 0) = 0
+                    WHERE B.ProductionChildDate >= @FirstMonth AND B.ProductionChildDate < @EndExclusive
+                    GROUP BY CAST(B.ProductionChildDate AS DATE)
+
+                    UNION ALL
+
+                    SELECT C.ProductionDate, 'LCB',
+                           CAST(ROUND(SUM(C.BeamLength) * 1.0936, 0) AS BIGINT)
+                    FROM LCBBeamLengths C
+                    INNER JOIN {DBSource.PDLERP}..PL_PRODUCTION_PLAN_DETAILS B ON C.SubGroupID = B.SUBGROUPID
+                    GROUP BY C.ProductionDate
+
+                    UNION ALL
+
+                    SELECT CAST(B.ProductionChildDate AS DATE), 'Sizing',
+                           CAST(ROUND(SUM(ISNULL(B.LenghPerBeam, 0)) * 1.0936, 0) AS BIGINT)
+                    FROM {DBSource.PDLERP}..SIZ_ProcessRopeMaster A
+                    INNER JOIN {DBSource.PDLERP}..SIZ_ProcessRopeChilds B
+                        ON A.SizingProcessMasterID = B.SizingProcessMasterID AND ISNULL(B.IsDeleted, 0) = 0
+                    WHERE B.ProductionChildDate >= @FirstMonth AND B.ProductionChildDate < @EndExclusive
+                    GROUP BY CAST(B.ProductionChildDate AS DATE)
+
+                    UNION ALL
+
+                    SELECT W.ProductionDate, 'Weaving',
+                           CAST(ROUND(SUM(ISNULL(A.TOTAL_PROD, 0)) * 1.0936, 0) AS BIGINT)
+                    FROM {DBSource.PDLERP}..F_PR_WEAVING_PRODUCTION A
+                    INNER JOIN {DBSource.PDLERP}..LOOM_TYPE B ON A.LOOMID = B.LOOMID
+                    CROSS APPLY (VALUES (TRY_CONVERT(DATE, A.OPT2))) W(ProductionDate)
+                    WHERE W.ProductionDate >= @FirstMonth AND W.ProductionDate < @EndExclusive
+                        AND ISNULL(A.IsDeleted, 0) = 0
+                        AND B.LOOM_TYPE_NAME IN ('Airjet(190)', 'Airjet(230)', 'Rapier(220)')
+                    GROUP BY W.ProductionDate, CASE WHEN B.LOOM_TYPE_NAME = 'Rapier(220)' THEN 1 ELSE 2 END
+
+                    UNION ALL
+
+                    SELECT CAST(B.ProcessDateChilds AS DATE), 'Finishing',
+                           CAST(ROUND(SUM(ISNULL(B.LengthOutput, 0)) * 1.0936, 0) AS BIGINT)
+                    FROM {DBSource.PDLERP}..FIN_FinishingProcessMaster A
+                    INNER JOIN {DBSource.PDLERP}..FIN_FinishingProcessChilds B
+                        ON A.FinishingProcessMasterID = B.FinishingProcessMasterID
+                        AND ISNULL(B.DELETED, 0) = 0 AND B.FinishTypeID = 17
+                    WHERE B.ProcessDateChilds >= @FirstMonth AND B.ProcessDateChilds < @EndExclusive
+                    GROUP BY CAST(B.ProcessDateChilds AS DATE)
+
+                    UNION ALL
+
+                    SELECT CAST(ID.ROLL_INSPDATE AS DATE), 'Inspection',
+                           CAST(SUM(ISNULL(ID.LENGTH_1, 0) + ISNULL(ID.LENGTH_2, 0) + ISNULL(ID.CUTPCS_YDS, 0)) AS BIGINT)
+                    FROM {DBSource.PDLERP}.dbo.F_PR_INSPECTION_PROCESS_MASTER IM
+                    INNER JOIN {DBSource.PDLERP}.dbo.F_PR_INSPECTION_PROCESS_DETAILS ID ON IM.INSPID = ID.INSPID
+                    WHERE ID.ROLL_INSPDATE >= @FirstMonth AND ID.ROLL_INSPDATE < @EndExclusive
+                        AND ID.PROCESS_TYPE IN (1, 11, 13) AND ID.FAB_GRADE IN ('A', 'A2', 'A4')
+                    GROUP BY CAST(ID.ROLL_INSPDATE AS DATE)
+                )
+                SELECT M.MonthStart AS [Month],
+                       SUM(CASE WHEN P.StageName = 'Warping' THEN P.Quantity ELSE 0 END) AS Warping,
+                       SUM(CASE WHEN P.StageName = 'Dyeing' THEN P.Quantity ELSE 0 END) AS Dyeing,
+                       SUM(CASE WHEN P.StageName = 'LCB' THEN P.Quantity ELSE 0 END) AS LCB,
+                       SUM(CASE WHEN P.StageName = 'Sizing' THEN P.Quantity ELSE 0 END) AS Sizing,
+                       SUM(CASE WHEN P.StageName = 'Weaving' THEN P.Quantity ELSE 0 END) AS Weaving,
+                       SUM(CASE WHEN P.StageName = 'Finishing' THEN P.Quantity ELSE 0 END) AS Finishing,
+                       SUM(CASE WHEN P.StageName = 'Inspection' THEN P.Quantity ELSE 0 END) AS Inspection
+                FROM Months M
+                LEFT JOIN DailyStageProduction P
+                    ON P.ProductionDate >= M.MonthStart AND P.ProductionDate < DATEADD(MONTH, 1, M.MonthStart)
+                GROUP BY M.MonthStart
+                ORDER BY M.MonthStart;
+            ";
+
+            return await _context.GetDataAsync<ProductionTrendPoint>(strQuery, new { EntryDate = entryDate.Date });
+        }
     }
 }

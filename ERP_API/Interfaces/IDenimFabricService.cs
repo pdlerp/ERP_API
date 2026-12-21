@@ -10,5 +10,6 @@ namespace ERP_API.Interfaces
         Task<List<LCDetailsReport>> GetTop10Brands();
         Task<List<LCDetailsReport>> GetTop10Buyers();
         Task<ProductionOverview?> GetProductionOverview(DateTime entryDate);
+        Task<List<ProductionTrendPoint>> GetProductionTrend(DateTime entryDate);
     }
 }

@@ -59,5 +59,12 @@ namespace ERP_API.Controllers
             var data = await _service.GetProductionOverview(date);
             return data == null ? NotFound(new { error = "No Data Found" }) : Ok(data);
         }
+
+        [HttpGet("getproductiontrend")]
+        public async Task<IActionResult> GetProductionTrend([FromQuery] DateTime? entryDate)
+        {
+            var date = entryDate?.Date ?? DateTime.UtcNow.AddHours(6).Date;
+            return Ok(await _service.GetProductionTrend(date));
+        }
     }
 }
