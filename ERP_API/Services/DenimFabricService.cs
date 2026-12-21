@@ -191,5 +191,114 @@ namespace ERP_API.Services
 
             return await _context.GetDataAsync<LCDetailsReport>(strQuery);
         }
+
+        public async Task<ProductionOverview?> GetProductionOverview(DateTime entryDate)
+        {
+            string strQuery = $@"
+                SET NOCOUNT ON;
+
+                DECLARE @RopeWarpingLength INT,
+                        @DirectWarpingLength INT,
+                        @EkruWarpingLength INT,
+                        @SectionalWarpingLength INT,
+                        @MorissonDyeingLength INT,
+                        @SmartTechDyeingLength INT,
+                        @SlasherDyeingLength INT,
+                        @LCBProcessLength INT,
+                        @SizingLenghPerBeam INT,
+                        @AirjetDoffLength INT,
+                        @RappierDoffLength INT,
+                        @FinLength INT,
+                        @Length_YDS INT;
+
+                SELECT @RopeWarpingLength = ROUND(SUM(ISNULL(B.WarpingLengthChild, 0)) * 1.0936, 0)
+                FROM {DBSource.PDLERP}..War_WarpingProcessRope_DP_Master A
+                INNER JOIN {DBSource.PDLERP}..War_WarpingProcessRope_DP_Child B
+                    ON A.WarpingRopeMasterID = B.WarpingRopeMasterID AND ISNULL(B.IsDeleted, 0) = 0
+                WHERE CAST(B.ProductionChildDate AS DATE) = @EntryDate;
+
+                SELECT @DirectWarpingLength = SUM(CASE WHEN A.WarpingTypeID = 2005 THEN ISNULL(B.WarpingLengthChild, 0) ELSE 0 END),
+                       @EkruWarpingLength = SUM(CASE WHEN A.WarpingTypeID = 2004 THEN ISNULL(B.WarpingLengthChild, 0) ELSE 0 END),
+                       @SectionalWarpingLength = ROUND(SUM(CASE WHEN A.WarpingTypeID = 2006
+                           THEN ISNULL(B.WarpingLengthChild, 0) ELSE 0 END) * 1.0936, 0)
+                FROM {DBSource.PDLERP}..War_WarpingProcess_DP_Master A
+                INNER JOIN {DBSource.PDLERP}..War_WarpingProcess_DP_Child B
+                    ON A.WarpingMasterID = B.WarpingMasterID AND ISNULL(B.IsDeleted, 0) = 0
+                WHERE CAST(B.ProductionChildDate AS DATE) = @EntryDate AND A.WarpingTypeID IN (2004, 2005, 2006);
+
+                SELECT @MorissonDyeingLength = ROUND(SUM(CASE WHEN B.RopeMachineID = 1
+                           THEN ISNULL(B.DyeingLengthChild, 0) ELSE 0 END) * 1.0936, 0),
+                       @SmartTechDyeingLength = ROUND(SUM(CASE WHEN B.RopeMachineID IN (2, 3)
+                           THEN ISNULL(B.DyeingLengthChild, 0) ELSE 0 END) * 1.0936, 0)
+                FROM {DBSource.PDLERP}..DYE_ProcessRope_DP_Master A
+                INNER JOIN {DBSource.PDLERP}..DYE_ProcessRope_DP_Child B
+                    ON A.DyeingProcessRopeMasterID = B.DyeingProcessRopeMasterID AND ISNULL(B.IsDeleted, 0) = 0
+                WHERE CAST(B.ProductionChildDate AS DATE) = @EntryDate AND B.RopeMachineID IN (1, 2, 3);
+
+                SELECT @SlasherDyeingLength = ROUND(SUM(ISNULL(B.DyeingLengthChild, 0)) * 1.0936, 0)
+                FROM {DBSource.PDLERP}..DYE_SlasherDyeing_DP_Master A
+                INNER JOIN {DBSource.PDLERP}..DYE_SlasherDyeing_DP_Child B
+                    ON A.SlasherDyeingMasterID = B.SlasherDyeingMasterID AND ISNULL(B.IsDeleted, 0) = 0
+                WHERE CAST(B.ProductionChildDate AS DATE) = @EntryDate;
+
+                SELECT @LCBProcessLength = ROUND(SUM(ISNULL(C.BeamLength, 0)) * 1.0936, 0)
+                FROM {DBSource.PDLERP}..LCB_ProductionRopeMaster A
+                INNER JOIN {DBSource.PDLERP}..PL_PRODUCTION_PLAN_DETAILS B ON A.SubGroupID = B.SUBGROUPID
+                INNER JOIN
+                (
+                    SELECT C.LCBProductionRopeMasterID, MIN(ISNULL(D.BeamLength, 0)) AS BeamLength
+                    FROM {DBSource.PDLERP}..LCB_ProductionRopeChilds C
+                    INNER JOIN {DBSource.PDLERP}..LCB_ProductionRopeProcessChilds D
+                        ON C.LCBProductionRopeChildsID = D.LCBProductionRopeChildsID
+                    WHERE ISNULL(C.IsDeleted, 0) = 0 AND ISNULL(D.IsDeleted, 0) = 0
+                    GROUP BY C.LCBProductionRopeMasterID
+                ) C ON A.LCBProductionRopeMasterID = C.LCBProductionRopeMasterID
+                WHERE CAST(A.TransactionDate AS DATE) = @EntryDate;
+
+                SELECT @SizingLenghPerBeam = ROUND(SUM(ISNULL(B.LenghPerBeam, 0)) * 1.0936, 0)
+                FROM {DBSource.PDLERP}..SIZ_ProcessRopeMaster A
+                INNER JOIN {DBSource.PDLERP}..SIZ_ProcessRopeChilds B
+                    ON A.SizingProcessMasterID = B.SizingProcessMasterID AND ISNULL(B.IsDeleted, 0) = 0
+                WHERE CAST(B.ProductionChildDate AS DATE) = @EntryDate;
+
+                SELECT @AirjetDoffLength = ROUND(SUM(CASE WHEN B.LOOM_TYPE_NAME IN ('Airjet(190)', 'Airjet(230)')
+                           THEN ISNULL(A.TOTAL_PROD, 0) ELSE 0 END) * 1.0936, 0),
+                       @RappierDoffLength = ROUND(SUM(CASE WHEN B.LOOM_TYPE_NAME = 'Rapier(220)'
+                           THEN ISNULL(A.TOTAL_PROD, 0) ELSE 0 END) * 1.0936, 0)
+                FROM {DBSource.PDLERP}..F_PR_WEAVING_PRODUCTION A
+                INNER JOIN {DBSource.PDLERP}..LOOM_TYPE B ON A.LOOMID = B.LOOMID
+                WHERE CAST(A.OPT2 AS DATE) = @EntryDate AND ISNULL(A.IsDeleted, 0) = 0
+                    AND B.LOOM_TYPE_NAME IN ('Airjet(190)', 'Airjet(230)', 'Rapier(220)');
+
+                SELECT @FinLength = ROUND(SUM(ISNULL(B.LengthOutput, 0)) * 1.0936, 0)
+                FROM {DBSource.PDLERP}..FIN_FinishingProcessMaster A
+                INNER JOIN {DBSource.PDLERP}..FIN_FinishingProcessChilds B
+                    ON A.FinishingProcessMasterID = B.FinishingProcessMasterID AND ISNULL(B.DELETED, 0) = 0
+                   AND B.FinishTypeID = 17
+                WHERE CAST(B.ProcessDateChilds AS DATE) = @EntryDate;
+
+                SELECT @Length_YDS = SUM(ISNULL(ID.LENGTH_1, 0) + ISNULL(ID.LENGTH_2, 0) + ISNULL(ID.CUTPCS_YDS, 0))
+                FROM {DBSource.PDLERP}.dbo.F_PR_INSPECTION_PROCESS_MASTER IM
+                INNER JOIN {DBSource.PDLERP}.dbo.F_PR_INSPECTION_PROCESS_DETAILS ID ON IM.INSPID = ID.INSPID
+                WHERE CAST(ID.ROLL_INSPDATE AS DATE) = @EntryDate
+                    AND ID.PROCESS_TYPE IN (1, 11, 13) AND ID.FAB_GRADE IN ('A', 'A2', 'A4');
+
+                SELECT CAST(@EntryDate AS DATE) AS EntryDate,
+                       ISNULL(@RopeWarpingLength, 0) AS RopeWarpingLength,
+                       ROUND((ISNULL(@DirectWarpingLength, 0) + ISNULL(@EkruWarpingLength, 0)) * 1.0936, 0) AS DirectEkruWarpingLength,
+                       ISNULL(@SectionalWarpingLength, 0) AS SectionalWarpingLength,
+                       ISNULL(@MorissonDyeingLength, 0) AS MorissonDyeingLength,
+                       ISNULL(@SmartTechDyeingLength, 0) AS SmartTechDyeingLength,
+                       ISNULL(@SlasherDyeingLength, 0) AS SlasherDyeingLength,
+                       ISNULL(@LCBProcessLength, 0) AS LCBProcessLength,
+                       ISNULL(@SizingLenghPerBeam, 0) AS SizingLenghPerBeam,
+                       ISNULL(@AirjetDoffLength, 0) AS AirjetDoffLength,
+                       ISNULL(@RappierDoffLength, 0) AS RappierDoffLength,
+                       ISNULL(@FinLength, 0) AS FinLength,
+                       ISNULL(@Length_YDS, 0) AS Length_YDS;
+            ";
+
+            return await _context.GetSingleDataAsync<ProductionOverview>(strQuery, new { EntryDate = entryDate.Date });
+        }
     }
 }

@@ -9,5 +9,6 @@ namespace ERP_API.Interfaces
         Task<List<DailyDeliveryStatus>> GetLastSevenDaysDelivery();
         Task<List<LCDetailsReport>> GetTop10Brands();
         Task<List<LCDetailsReport>> GetTop10Buyers();
+        Task<ProductionOverview?> GetProductionOverview(DateTime entryDate);
     }
 }

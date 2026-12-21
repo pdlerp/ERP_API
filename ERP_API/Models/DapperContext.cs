@@ -121,12 +121,12 @@ namespace ERP_API.Models
             }
             return dset;
         }
-        public async Task<CT> GetSingleDataAsync<CT>(string query) where CT : class
+        public async Task<CT> GetSingleDataAsync<CT>(string query, object? parameters = null) where CT : class
         {
             try
             {
                 await Connection.OpenAsync();
-                var records = await Connection.QueryAsync<CT>(query);
+                var records = await Connection.QueryAsync<CT>(query, parameters);
                 return records.ToList().FirstOrDefault();
             }
             catch (Exception ex)
