@@ -4,6 +4,8 @@ namespace ERP_API.Models
     {
         public string StyleName { get; init; } = string.Empty;
         public string SnapshotId { get; init; } = string.Empty;
+        internal int FabricCode { get; init; }
+        public decimal? TotalOrderQty { get; init; }
         public decimal? AvgPreCostPerMtr { get; init; }
         public decimal? AvgPostCostPerMtr { get; init; }
         public decimal? CostSavingPercentage { get; init; }
