@@ -14,6 +14,6 @@ namespace ERP_API.Models
         public string? ExceptionError { get; set; }
         public int? ErrorNo { get; set; }
         public string? ReturnValue { get; set; }
-        public int UserBy { get; set; }
+        public int UserBy { get; set; } 
     }
 }

@@ -27,5 +27,17 @@ namespace ERP_API.Controllers
 
             return Ok(data);
         }
+
+        [HttpGet("getmarketingteamstatus")]
+        public async Task<IActionResult> GetMarketingTeamStatus()
+        {
+            return Ok(await _service.GetMarketingTeamStatus());
+        }
+
+        [HttpGet("getlastsevendaysdelivery")]
+        public async Task<IActionResult> GetLastSevenDaysDelivery()
+        {
+            return Ok(await _service.GetLastSevenDaysDelivery());
+        }
     }
 }

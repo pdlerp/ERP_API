@@ -9,9 +9,5 @@ namespace ERP_API.Models
         public int DeliveryYesterday { get; set; }
         public int DeliveryToday { get; set; }
         public int DeliveryCurrentMonth { get; set; }
-
-        public List<MarketingTeamStatus> MarketingTeams { get; set; } = new();
-
-        public List<DailyDeliveryStatus> LastSevenDaysDelivery { get; set; } = new();
     }
 }

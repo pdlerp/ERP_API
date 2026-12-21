@@ -72,17 +72,10 @@ namespace ERP_API.Services
                     ISNULL(@FabricStoreDeliveryMonthly,0) AS DeliveryCurrentMonth;
             ";
 
-            var data = await _context.GetSingleDataAsync<DenimFabricSummary>(strQuery);
-
-            if (data != null)
-            {
-                data.MarketingTeams = await GetMarketingTeamStatus();
-                data.LastSevenDaysDelivery = await GetLastSevenDaysDelivery();
-            }
-
-            return data;
+            return await _context.GetSingleDataAsync<DenimFabricSummary>(strQuery);
         }
-        private async Task<List<MarketingTeamStatus>> GetMarketingTeamStatus()
+
+        public async Task<List<MarketingTeamStatus>> GetMarketingTeamStatus()
         {
             string strQuery = $@"
                 SET NOCOUNT ON;
@@ -115,7 +108,8 @@ namespace ERP_API.Services
 
             return await _context.GetDataAsync<MarketingTeamStatus>(strQuery);
         }
-        private async Task<List<DailyDeliveryStatus>> GetLastSevenDaysDelivery()
+
+        public async Task<List<DailyDeliveryStatus>> GetLastSevenDaysDelivery()
         {
             string strQuery = $@"
                 SET NOCOUNT ON;
