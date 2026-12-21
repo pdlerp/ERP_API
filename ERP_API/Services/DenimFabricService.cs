@@ -441,5 +441,46 @@ namespace ERP_API.Services
 
             return await _context.GetDataAsync<ProductionTrendPoint>(strQuery, new { EntryDate = entryDate.Date });
         }
+
+        public Task<List<StyleWisePerformance>> GetStyleWisePerformance()
+        {
+            return StyleWisePerformanceReport.GetStylesAsync(_context);
+        }
+
+        public Task<StyleWisePerformanceDetails?> GetStyleWiseOrderPerformance(string styleName, string? snapshotId)
+        {
+            return StyleWisePerformanceReport.GetOrdersAsync(_context, styleName, snapshotId);
+        }
+
+        public async Task<List<BuyerOutstanding>> GetBuyerOutstanding()
+        {
+            var teamRows = await _context.GetDataAsync<BuyerOutstandingTeamRow>(BuyerOutstandingQuery.Statement);
+
+            return teamRows
+                .GroupBy(row => new { row.BuyerId, row.BuyerName })
+                .Select(buyer => new BuyerOutstanding
+                {
+                    BuyerId = buyer.Key.BuyerId,
+                    BuyerName = buyer.Key.BuyerName,
+                    PartyAcceptancePending = buyer.Sum(row => row.PartyAcceptancePending),
+                    BankAcceptancePending = buyer.Sum(row => row.BankAcceptancePending),
+                    PaymentPending = buyer.Sum(row => row.PaymentPending),
+                    DocumentsPreparationPending = buyer.Sum(row => row.DocumentsPreparationPending),
+                    DocumentWaitingforPartySubmission = buyer.Sum(row => row.DocumentWaitingforPartySubmission),
+                    AdvanceDeliveryWithoutLC = buyer.Sum(row => row.AdvanceDeliveryWithoutLC),
+                    Teams = buyer
+                        .Select(row => new BuyerOutstandingTeam
+                        {
+                            TeamName = row.TeamName,
+                            Value = row.TotalOutstanding
+                        })
+                        .OrderByDescending(team => team.Value)
+                        .ThenBy(team => team.TeamName)
+                        .ToList()
+                })
+                .OrderByDescending(buyer => buyer.TotalOutstanding)
+                .ThenBy(buyer => buyer.BuyerName)
+                .ToList();
+        }
     }
 }

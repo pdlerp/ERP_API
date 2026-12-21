@@ -66,5 +66,36 @@ namespace ERP_API.Controllers
             var date = entryDate?.Date ?? DateTime.UtcNow.AddHours(6).Date;
             return Ok(await _service.GetProductionTrend(date));
         }
+
+        [HttpGet("getstylewiseperformance")]
+        public async Task<IActionResult> GetStyleWisePerformance()
+        {
+            return Ok(await _service.GetStyleWisePerformance());
+        }
+
+        [HttpGet("getstylewiseorderperformance")]
+        public async Task<IActionResult> GetStyleWiseOrderPerformance([FromQuery] string? styleName, [FromQuery] string? snapshotId)
+        {
+            if (string.IsNullOrWhiteSpace(styleName))
+            {
+                return BadRequest(new { error = "Style name is required." });
+            }
+
+            var result = await _service.GetStyleWiseOrderPerformance(styleName.Trim(), snapshotId);
+            if (result == null)
+            {
+                return string.IsNullOrEmpty(snapshotId)
+                    ? NotFound(new { error = "No post-costed sales orders were found for this style." })
+                    : Conflict(new { error = "The selected style snapshot is unavailable. Refresh the dashboard." });
+            }
+
+            return Ok(result);
+        }
+
+        [HttpGet("getbuyeroutstanding")]
+        public async Task<IActionResult> GetBuyerOutstanding()
+        {
+            return Ok(await _service.GetBuyerOutstanding());
+        }
     }
 }
