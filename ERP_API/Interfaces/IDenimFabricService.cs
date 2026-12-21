@@ -7,5 +7,7 @@ namespace ERP_API.Interfaces
         Task<DenimFabricSummary?> GetSummary();
         Task<List<MarketingTeamStatus>> GetMarketingTeamStatus();
         Task<List<DailyDeliveryStatus>> GetLastSevenDaysDelivery();
+        Task<List<LCDetailsReport>> GetTop10Brands();
+        Task<List<LCDetailsReport>> GetTop10Buyers();
     }
 }

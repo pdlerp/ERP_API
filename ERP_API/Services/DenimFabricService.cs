@@ -143,5 +143,53 @@ namespace ERP_API.Services
 
             return await _context.GetDataAsync<DailyDeliveryStatus>(strQuery);
         }
+
+        public async Task<List<LCDetailsReport>> GetTop10Brands()
+        {
+            string strQuery = $@"
+                SET NOCOUNT ON;
+
+                DECLARE @Now DATETIME = GETDATE();
+
+                SELECT TOP (10) br.BRANDNAME,
+                    TOTAL_PI_QTY = CAST(ISNULL(SUM(CASE WHEN u.UNAME = 'MTR'
+                        THEN pd.QTY * 1.09361 ELSE pd.QTY END), 0) AS DECIMAL(18,0))
+                FROM {DBSource.PDLERP}..COM_EX_PIMASTER pm
+                INNER JOIN {DBSource.PDLERP}..COM_EX_PI_DETAILS pd ON pm.PIID = pd.PIID AND pd.SO_STATUS = 1
+                INNER JOIN {DBSource.PDLERP}..COM_EX_LCDETAILS ld ON ld.PIID = pd.PIID
+                INNER JOIN {DBSource.PDLERP}..COM_EX_LCINFO li ON li.LCID = ld.LCID
+                LEFT JOIN {DBSource.PDLERP}..F_BAS_UNITS u ON u.UID = pd.UNIT
+                LEFT JOIN {DBSource.PDLERP}..BAS_BRANDINFO br ON br.BRANDID = pm.BRANDID
+                WHERE li.LCRCVDATE BETWEEN DATEADD(DAY, -30, @Now) AND @Now
+                GROUP BY br.BRANDNAME
+                ORDER BY TOTAL_PI_QTY DESC, br.BRANDNAME;
+            ";
+
+            return await _context.GetDataAsync<LCDetailsReport>(strQuery);
+        }
+
+        public async Task<List<LCDetailsReport>> GetTop10Buyers()
+        {
+            string strQuery = $@"
+                SET NOCOUNT ON;
+
+                DECLARE @Now DATETIME = GETDATE();
+
+                SELECT TOP (10) bu.BUYER_NAME,
+                    TOTAL_PI_QTY = CAST(ISNULL(SUM(CASE WHEN u.UNAME = 'MTR'
+                        THEN pd.QTY * 1.09361 ELSE pd.QTY END), 0) AS DECIMAL(18,0))
+                FROM {DBSource.PDLERP}..COM_EX_PIMASTER pm
+                INNER JOIN {DBSource.PDLERP}..COM_EX_PI_DETAILS pd ON pm.PIID = pd.PIID AND pd.SO_STATUS = 1
+                INNER JOIN {DBSource.PDLERP}..COM_EX_LCDETAILS ld ON ld.PIID = pd.PIID
+                INNER JOIN {DBSource.PDLERP}..COM_EX_LCINFO li ON li.LCID = ld.LCID
+                LEFT JOIN {DBSource.PDLERP}..F_BAS_UNITS u ON u.UID = pd.UNIT
+                LEFT JOIN {DBSource.PDLERP}..BAS_BUYERINFO bu ON bu.BUYERID = pm.BUYERID
+                WHERE li.LCRCVDATE BETWEEN DATEADD(DAY, -30, @Now) AND @Now
+                GROUP BY bu.BUYER_NAME
+                ORDER BY TOTAL_PI_QTY DESC, bu.BUYER_NAME;
+            ";
+
+            return await _context.GetDataAsync<LCDetailsReport>(strQuery);
+        }
     }
 }

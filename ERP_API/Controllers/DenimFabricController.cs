@@ -39,5 +39,17 @@ namespace ERP_API.Controllers
         {
             return Ok(await _service.GetLastSevenDaysDelivery());
         }
+
+        [HttpGet("gettop10brands")]
+        public async Task<IActionResult> GetTop10Brands()
+        {
+            return Ok(await _service.GetTop10Brands());
+        }
+
+        [HttpGet("gettop10buyers")]
+        public async Task<IActionResult> GetTop10Buyers()
+        {
+            return Ok(await _service.GetTop10Buyers());
+        }
     }
 }
