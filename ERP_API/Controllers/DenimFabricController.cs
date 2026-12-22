@@ -74,18 +74,19 @@ namespace ERP_API.Controllers
         }
 
         [HttpGet("getstylewiseorderperformance")]
-        public async Task<IActionResult> GetStyleWiseOrderPerformance([FromQuery] string? styleName, [FromQuery] string? snapshotId)
+        public async Task<IActionResult> GetStyleWiseOrderPerformance(
+            [FromQuery] string? styleName, [FromQuery] string? snapshotId, [FromQuery] int? fabricCode = null)
         {
-            if (string.IsNullOrWhiteSpace(styleName))
+            if (!fabricCode.HasValue && string.IsNullOrWhiteSpace(styleName))
             {
-                return BadRequest(new { error = "Style name is required." });
+                return BadRequest(new { error = "A style name or fabric code is required." });
             }
 
-            var result = await _service.GetStyleWiseOrderPerformance(styleName.Trim(), snapshotId);
+            var result = await _service.GetStyleWiseOrderPerformance(styleName?.Trim() ?? string.Empty, snapshotId, fabricCode);
             if (result == null)
             {
                 return string.IsNullOrEmpty(snapshotId)
-                    ? NotFound(new { error = "No post-costed sales orders were found for this style." })
+                    ? NotFound(new { error = "No ranked orders were found for this style." })
                     : Conflict(new { error = "The selected style snapshot is unavailable. Refresh the dashboard." });
             }
 

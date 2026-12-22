@@ -13,6 +13,7 @@ namespace ERP_API.Interfaces
         Task<List<ProductionTrendPoint>> GetProductionTrend(DateTime entryDate);
         Task<List<BuyerOutstanding>> GetBuyerOutstanding();
         Task<List<StyleWisePerformance>> GetStyleWisePerformance();
-        Task<StyleWisePerformanceDetails?> GetStyleWiseOrderPerformance(string styleName, string? snapshotId);
+        Task<StyleWisePerformanceDetails?> GetStyleWiseOrderPerformance(
+            string styleName, string? snapshotId, int? fabricCode = null);
     }
 }

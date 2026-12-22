@@ -447,9 +447,10 @@ namespace ERP_API.Services
             return StyleWisePerformanceReport.GetStylesAsync(_context);
         }
 
-        public Task<StyleWisePerformanceDetails?> GetStyleWiseOrderPerformance(string styleName, string? snapshotId)
+        public Task<StyleWisePerformanceDetails?> GetStyleWiseOrderPerformance(
+            string styleName, string? snapshotId, int? fabricCode = null)
         {
-            return StyleWisePerformanceReport.GetOrdersAsync(_context, styleName, snapshotId);
+            return StyleWisePerformanceReport.GetOrdersAsync(_context, styleName, snapshotId, fabricCode);
         }
 
         public async Task<List<BuyerOutstanding>> GetBuyerOutstanding()
