@@ -12,6 +12,7 @@ namespace ERP_API.Models
         public DateTime PasswordExpireDate { get; set; }
         public int EmployeeID { get; set; }
         public string EmployeeNo { get; set; }
+        public string? CardNo { get; set; }
         public int UserRoleID { get; set; }
         public int IsAuthorizedLogin { get; set; }
         public int UserTypeID { get; set; }

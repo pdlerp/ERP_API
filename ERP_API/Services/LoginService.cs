@@ -24,7 +24,7 @@ namespace ERP_API.Services
                     Select UL.UserID, ul.UserName, urp.UserRoleID, UR.UserRoleName, UL.EmployeeID, EL.EmployeeName, Isnull(EL.DepartmentID, 0)DepartmentID,
                     D.DepartmentName, Isnull(EL.DesignationID, 0)DesignationID, DEG.DesignationName, Isnull(EL.SectionID, 0)SectionID, 
                     S.SectionName, Isnull(EL.SubSectionID, 0)SubSectionID, SS.SubSectionName,
-                    UL.UserTypeID, UT.UserTypeName,EL.EmployeeNo
+                    UL.UserTypeID, UT.UserTypeName,EL.EmployeeNo,EL.CardNo
                     ,CompanyID=case when ul.UserID=1 then 1 else u.CompanyID end
 					,UnitID=case when ul.UserID=1 then 2 else u.UnitID end
 					,JobLocationID=case when ul.UserID=1 then 1 else el.JobLocationID end
@@ -55,7 +55,7 @@ namespace ERP_API.Services
                     Select UL.UserID, ul.UserName, urp.UserRoleID, UR.UserRoleName, UL.EmployeeID, EL.EmployeeName, Isnull(EL.DepartmentID, 0)DepartmentID,
                     D.DepartmentName, Isnull(EL.DesignationID, 0)DesignationID, DEG.DesignationName, Isnull(EL.SectionID, 0)SectionID, 
                     S.SectionName, Isnull(EL.SubSectionID, 0)SubSectionID, SS.SubSectionName,
-                    UL.UserTypeID, UT.UserTypeName,EL.EmployeeNo
+                    UL.UserTypeID, UT.UserTypeName,EL.EmployeeNo,EL.CardNo
                     ,CompanyID=case when ul.UserID=1 then 1 else u.CompanyID end
 					,UnitID=case when ul.UserID=1 then 2 else u.UnitID end
 					,JobLocationID=case when ul.UserID=1 then 1 else el.JobLocationID end
