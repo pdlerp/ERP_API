@@ -27,6 +27,12 @@ namespace ERP_API.Controllers
             return Ok(await _service.GetPayrollComposition());
         }
 
+        [HttpGet("getPayrollTrend")]
+        public async Task<IActionResult> GetPayrollTrend()
+        {
+            return Ok(await _service.GetPayrollTrend());
+        }
+
         [HttpGet("getUnitWiseSalarySummary")]
         public async Task<IActionResult> GetUnitWiseSalarySummary()
         {

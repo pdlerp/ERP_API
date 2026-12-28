@@ -150,6 +150,186 @@ namespace ERP_API.Services
             return await _context.GetDataAsync<HRMPayrollComposition>(query);
         }
 
+        public async Task<List<HRMPayrollTrend>> GetPayrollTrend()
+        {
+            string query = $@"
+                DECLARE @CurrentMonth DATE = DATEFROMPARTS(YEAR(GETDATE()),MONTH(GETDATE()),1);
+                DROP TABLE IF EXISTS #Last6, #Cycles, #OT, #Salary;
+
+                -- 1. Previous 6 Completed Months
+                SELECT
+                    SalaryYear = YEAR(A.BaseMonth),
+                    SalaryMonth = MONTH(A.BaseMonth),
+                    A.BaseMonth,
+                    MonthName = FORMAT(A.BaseMonth,'MMMM yyyy','en-US'),
+                    MonthLabel = FORMAT(A.BaseMonth,'MMM-yy','en-US')
+                INTO #Last6
+                FROM
+                (
+                    SELECT DATEADD(MONTH,-V.n,@CurrentMonth) BaseMonth
+                    FROM (VALUES (1),(2),(3),(4),(5),(6)) V(n)
+                ) A;
+
+                -- 2. Monthly Salary Information
+                SELECT
+                    S.SalaryYear,
+                    S.SalaryMonth,
+                    S.EmployeeID,
+                    S.UnitID,
+                    GrossSalary = ISNULL(S.GrossSalaryBank,0)
+                                + ISNULL(S.GrossSalaryCash,0),
+                    NetPayable = ISNULL(S.NetPaymentBank,0)
+                               + ISNULL(S.NetPaymentCash,0),
+                    OTAmount = ISNULL(S.OTAmount,0),
+                    OTRate = ISNULL(S.OTRate,0)
+                INTO #Salary
+                FROM {DBSource.PDLHRM}.dbo.pay_MonthlySalary S
+                INNER JOIN #Last6 M ON M.SalaryYear=S.SalaryYear
+                                   AND M.SalaryMonth=S.SalaryMonth;
+
+                -- 3. Month + Unit Salary Cycles
+                SELECT
+                    M.SalaryYear,
+                    M.SalaryMonth,
+                    U.UnitID,
+                    DateFrom = CASE U.UnitID
+                        WHEN 9 THEN DATEADD(DAY,25,DATEADD(MONTH,-1,M.BaseMonth))
+                        WHEN 10 THEN DATEADD(DAY,15,DATEADD(MONTH,-1,M.BaseMonth))
+                        WHEN 11 THEN DATEADD(DAY,5,M.BaseMonth)
+                        ELSE M.BaseMonth
+                    END,
+                    DateTo = CASE U.UnitID
+                        WHEN 9 THEN DATEADD(DAY,24,M.BaseMonth)
+                        WHEN 10 THEN DATEADD(DAY,14,M.BaseMonth)
+                        WHEN 11 THEN DATEADD(DAY,4,DATEADD(MONTH,1,M.BaseMonth))
+                        ELSE EOMONTH(M.BaseMonth)
+                    END
+                INTO #Cycles
+                FROM #Last6 M
+                CROSS JOIN {DBSource.PDLHRM}.dbo.bas_UnitInfo U;
+
+                -- 4. Combined Off-Day OT & Extra OT Hours
+                SELECT
+                    SalaryYear,
+                    SalaryMonth,
+                    EmployeeID,
+                    UnitID,
+                    OffDayHours = SUM(OffDayHours),
+                    ExtraHours = SUM(ExtraHours)
+                INTO #OT
+                FROM
+                (
+                    SELECT
+                        C.SalaryYear,
+                        C.SalaryMonth,
+                        A.EmployeeID,
+                        A.UnitID,
+                        OffDayHours = CASE
+                            WHEN (ISNULL(A.IsWeekOff,0)=1 AND A.SectionID!=237)
+                              OR (A.UnitID=11 AND A.WorkDay='2026-11-07')
+                            THEN ISNULL(A.OTHourWeekend,0)
+                            ELSE 0
+                        END,
+                        ExtraHours = CASE
+                            WHEN A.UnitID IN (9,10,11)
+                                 AND A.SectionID!=237
+                                 AND A.DesignationID IN (110,116,363)
+                            THEN ISNULL(A.OtHours,0)
+                            WHEN A.UnitID IN (9,10,11)
+                                 AND A.SectionID!=237
+                                 AND A.WorkDay>'2025-09-05'
+                                 AND A.OtHours>3
+                            THEN CAST(A.OtHours-3 AS INT)
+                            WHEN A.UnitID IN (1,20)
+                                 AND A.OtHours>4
+                            THEN CAST(A.OtHours-4 AS INT)
+                            ELSE 0
+                        END
+                    FROM {DBSource.PDLHRM}.dbo.att_DailyAttendance A
+                    INNER JOIN #Cycles C ON C.UnitID=A.UnitID
+                        AND A.WorkDay>=C.DateFrom
+                        AND A.WorkDay<DATEADD(DAY,1,C.DateTo)
+                    UNION ALL
+                    SELECT
+                        C.SalaryYear,
+                        C.SalaryMonth,
+                        M.EmployeeID,
+                        M.UnitID,
+                        0,
+                        ISNULL(M.ExtraOTHour,0)
+                    FROM {DBSource.PDLHRM}.dbo.att_ExtraOTHour M
+                    INNER JOIN #Cycles C ON C.UnitID=M.UnitID
+                        AND M.WorkDay>=C.DateFrom
+                        AND M.WorkDay<DATEADD(DAY,1,C.DateTo)
+                    WHERE ISNULL(M.IsDeleted,0)=0
+                ) A
+                GROUP BY SalaryYear,SalaryMonth,EmployeeID,UnitID;
+
+                -- 5. Temp Table Index
+                CREATE UNIQUE CLUSTERED INDEX IX_OT
+                ON #OT(SalaryYear,SalaryMonth,EmployeeID,UnitID);
+
+                -- 6. Final Monthly Salary Trend
+                SELECT
+                    M.SalaryYear,
+                    M.SalaryMonth,
+                    M.MonthName,
+                    M.MonthLabel,
+                    TotalEmployee = ISNULL(A.TotalEmployee,0),
+                    GrossSalary = A.GrossSalary+A.OffDayOT+A.ExtraOT,
+                    NetPayable = A.NetPayable+A.OffDayOT+A.ExtraOT,
+                    OTPayment = A.OTPayment,
+                    OffDayOT = A.OffDayOT,
+                    ExtraOT = A.ExtraOT,
+                    TotalOTPayment = A.OTPayment+A.OffDayOT+A.ExtraOT,
+                    GrossSalaryInMillions = CAST(
+                        (A.GrossSalary+A.OffDayOT+A.ExtraOT)/1000000.0
+                        AS DECIMAL(18,2)
+                    ),
+                    NetPayableInMillions = CAST(
+                        (A.NetPayable+A.OffDayOT+A.ExtraOT)/1000000.0
+                        AS DECIMAL(18,2)
+                    )
+                FROM #Last6 M
+                LEFT JOIN
+                (
+                    SELECT
+                        S.SalaryYear,
+                        S.SalaryMonth,
+                        TotalEmployee = COUNT(DISTINCT S.EmployeeID),
+                        GrossSalary = SUM(S.GrossSalary),
+                        NetPayable = SUM(S.NetPayable),
+                        OTPayment = SUM(S.OTAmount),
+                        OffDayOT = SUM(
+                            CASE WHEN B.EmployeeID IS NOT NULL
+                            THEN ROUND(ISNULL(OT.OffDayHours,0)*S.OTRate,0)
+                            ELSE 0 END
+                        ),
+                        ExtraOT = SUM(
+                            CASE WHEN B.EmployeeID IS NOT NULL
+                            THEN ROUND(ISNULL(OT.ExtraHours,0)*S.OTRate,0)
+                            ELSE 0 END
+                        )
+                    FROM #Salary S
+                    LEFT JOIN
+                    (
+                        SELECT DISTINCT EmployeeID
+                        FROM {DBSource.PDLHRM}.dbo.vw_EmployeeInfo
+                        WHERE ISNULL(SalaryStatus,0)=0
+                    ) B ON B.EmployeeID=S.EmployeeID
+                    LEFT JOIN #OT OT ON OT.SalaryYear=S.SalaryYear
+                                     AND OT.SalaryMonth=S.SalaryMonth
+                                     AND OT.EmployeeID=S.EmployeeID
+                                     AND OT.UnitID=S.UnitID
+                    GROUP BY S.SalaryYear,S.SalaryMonth
+                ) A ON A.SalaryYear=M.SalaryYear
+                   AND A.SalaryMonth=M.SalaryMonth
+                ORDER BY M.BaseMonth ASC;
+                DROP TABLE IF EXISTS #Last6, #Cycles, #OT, #Salary;";
+
+            return await _context.GetDataAsync<HRMPayrollTrend>(query);
+        }
+
         public async Task<List<HRMUnitSummary>> GetUnitWiseSalarySummary()
         {
             // Employee count and salary are sample values per unit.

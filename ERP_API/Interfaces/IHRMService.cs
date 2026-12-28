@@ -6,6 +6,7 @@ namespace ERP_API.Interfaces
     {
         Task<HRMSalarySummary?> GetSalarySummary();
         Task<List<HRMPayrollComposition>> GetPayrollComposition();
+        Task<List<HRMPayrollTrend>> GetPayrollTrend();
         Task<List<HRMUnitSummary>> GetUnitWiseSalarySummary();
     }
 }
