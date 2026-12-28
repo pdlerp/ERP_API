@@ -4,9 +4,9 @@ namespace ERP_API.Interfaces
 {
     public interface IHRMService
     {
-        Task<HRMSalarySummary?> GetSalarySummary();
-        Task<List<HRMPayrollComposition>> GetPayrollComposition();
-        Task<List<HRMPayrollTrend>> GetPayrollTrend();
-        Task<List<HRMUnitSummary>> GetUnitWiseSalarySummary();
+        Task<HRMSalarySummary?> GetSalarySummary(DateTime? period = null);
+        Task<List<HRMPayrollComposition>> GetPayrollComposition(DateTime? period = null);
+        Task<List<HRMPayrollTrend>> GetPayrollTrend(DateTime? period = null, int? companyId = null);
+        Task<List<HRMUnitSummary>> GetUnitWiseSalarySummary(DateTime? period = null);
     }
 }

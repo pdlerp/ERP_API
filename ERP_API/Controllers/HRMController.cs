@@ -15,28 +15,28 @@ namespace ERP_API.Controllers
         }
 
         [HttpGet("getSalarySummary")]
-        public async Task<IActionResult> GetSalarySummary()
+        public async Task<IActionResult> GetSalarySummary(DateTime? period = null)
         {
-            var data = await _service.GetSalarySummary();
+            var data = await _service.GetSalarySummary(period);
             return data == null ? NotFound(new { error = "No Data Found" }) : Ok(data);
         }
 
         [HttpGet("getPayrollComposition")]
-        public async Task<IActionResult> GetPayrollComposition()
+        public async Task<IActionResult> GetPayrollComposition(DateTime? period = null)
         {
-            return Ok(await _service.GetPayrollComposition());
+            return Ok(await _service.GetPayrollComposition(period));
         }
 
         [HttpGet("getPayrollTrend")]
-        public async Task<IActionResult> GetPayrollTrend()
+        public async Task<IActionResult> GetPayrollTrend(DateTime? period = null, int? companyId = null)
         {
-            return Ok(await _service.GetPayrollTrend());
+            return Ok(await _service.GetPayrollTrend(period, companyId));
         }
 
         [HttpGet("getUnitWiseSalarySummary")]
-        public async Task<IActionResult> GetUnitWiseSalarySummary()
+        public async Task<IActionResult> GetUnitWiseSalarySummary(DateTime? period = null)
         {
-            return Ok(await _service.GetUnitWiseSalarySummary());
+            return Ok(await _service.GetUnitWiseSalarySummary(period));
         }
     }
 }

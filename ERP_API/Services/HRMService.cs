@@ -12,30 +12,28 @@ namespace ERP_API.Services
             _context = context;
         }
 
-        public async Task<HRMSalarySummary?> GetSalarySummary()
+        public async Task<HRMSalarySummary?> GetSalarySummary(DateTime? period = null)
         {
             string query = $@"
-                DECLARE @LastMonth date = DATEADD(MONTH, -1, GETDATE());
+                DECLARE @LastMonth date = COALESCE(@period, DATEADD(MONTH, -1, GETDATE()));
 
                 SELECT a.SalaryMonth, a.SalaryYear,
                     MonthName     = FORMAT(@LastMonth, 'MMMM', 'en-US'),
                     TotalEmployee = COUNT(DISTINCT a.EmployeeID),
                     TotalUnit     = COUNT(DISTINCT a.UnitID),
                     TotalCompany  = COUNT(DISTINCT u.CompanyID),
-                    TotalSalary   = SUM(ISNULL(a.NetPaymentBank, 0) + ISNULL(a.NetPaymentCash, 0))
+                    TotalSalary   = cast(SUM(ISNULL(a.NetPaymentBank, 0) + ISNULL(a.NetPaymentCash, 0)) as int)
                 FROM {DBSource.PDLHRM}..pay_MonthlySalary a
                 INNER JOIN {DBSource.PDLHRM}..bas_UnitInfo u ON u.UnitID = a.UnitID
                 WHERE a.SalaryMonth = MONTH(@LastMonth)
                   AND a.SalaryYear = YEAR(@LastMonth)
                 GROUP BY a.SalaryMonth, a.SalaryYear;";
 
-            return await _context.GetSingleDataAsync<HRMSalarySummary>(query);
+            return await _context.GetSingleDataAsync<HRMSalarySummary>(query, new { period });
         }
 
-        public async Task<List<HRMPayrollComposition>> GetPayrollComposition()
-        {
-            string query = $@"
-                DECLARE @LastMonth DATE = DATEADD(MONTH,-1,GETDATE());
+        private static string MonthlyOvertime(bool unitWise) => $@"
+                DECLARE @LastMonth DATE = COALESCE(@period, DATEADD(MONTH,-1,GETDATE()));
                 DECLARE @SalaryMonth INT = MONTH(@LastMonth);
                 DECLARE @SalaryYear INT = YEAR(@LastMonth);
                 DECLARE @BaseMonth DATE = DATEFROMPARTS(@SalaryYear,@SalaryMonth,1);
@@ -57,7 +55,8 @@ namespace ERP_API.Services
                         ELSE EOMONTH(@BaseMonth)
                     END
                 INTO #Cycles
-                FROM {DBSource.PDLHRM}.dbo.bas_UnitInfo;
+                FROM {DBSource.PDLHRM}.dbo.bas_UnitInfo
+                {(unitWise ? "WHERE UnitID NOT IN (2,4,5,7)" : "")};
 
                 -- Combined off-day OT and extra OT hours
                 SELECT EmployeeID,UnitID,
@@ -100,7 +99,12 @@ namespace ERP_API.Services
                         AND m.WorkDay BETWEEN c.DateFrom AND c.DateTo
                     WHERE ISNULL(m.IsDeleted,0)=0
                 ) src
-                GROUP BY EmployeeID,UnitID;
+                GROUP BY EmployeeID,UnitID;";
+
+        public async Task<List<HRMPayrollComposition>> GetPayrollComposition(DateTime? period = null)
+        {
+            string query = $@"
+                {MonthlyOvertime(false)}
 
                 SELECT
                     SalaryMonth = @SalaryMonth,
@@ -147,13 +151,13 @@ namespace ERP_API.Services
 
                 DROP TABLE IF EXISTS #Cycles, #OT;";
 
-            return await _context.GetDataAsync<HRMPayrollComposition>(query);
+            return await _context.GetDataAsync<HRMPayrollComposition>(query, new { period });
         }
 
-        public async Task<List<HRMPayrollTrend>> GetPayrollTrend()
+        public async Task<List<HRMPayrollTrend>> GetPayrollTrend(DateTime? period = null, int? companyId = null)
         {
             string query = $@"
-                DECLARE @CurrentMonth DATE = DATEFROMPARTS(YEAR(GETDATE()),MONTH(GETDATE()),1);
+                DECLARE @CurrentMonth DATE = DATEADD(DAY,1,EOMONTH(COALESCE(@period,DATEADD(MONTH,-1,GETDATE()))));
                 DROP TABLE IF EXISTS #Last6, #Cycles, #OT, #Salary;
 
                 -- 1. Previous 6 Completed Months
@@ -185,7 +189,12 @@ namespace ERP_API.Services
                 INTO #Salary
                 FROM {DBSource.PDLHRM}.dbo.pay_MonthlySalary S
                 INNER JOIN #Last6 M ON M.SalaryYear=S.SalaryYear
-                                   AND M.SalaryMonth=S.SalaryMonth;
+                                   AND M.SalaryMonth=S.SalaryMonth
+                WHERE @companyId IS NULL OR EXISTS
+                (
+                    SELECT 1 FROM {DBSource.PDLHRM}.dbo.bas_UnitInfo U
+                    WHERE U.UnitID=S.UnitID AND U.CompanyID=@companyId AND U.UnitID NOT IN (2,4,5,7)
+                );
 
                 -- 3. Month + Unit Salary Cycles
                 SELECT
@@ -206,7 +215,8 @@ namespace ERP_API.Services
                     END
                 INTO #Cycles
                 FROM #Last6 M
-                CROSS JOIN {DBSource.PDLHRM}.dbo.bas_UnitInfo U;
+                CROSS JOIN {DBSource.PDLHRM}.dbo.bas_UnitInfo U
+                WHERE @companyId IS NULL OR (U.CompanyID=@companyId AND U.UnitID NOT IN (2,4,5,7));
 
                 -- 4. Combined Off-Day OT & Extra OT Hours
                 SELECT
@@ -301,21 +311,21 @@ namespace ERP_API.Services
                         NetPayable = SUM(S.NetPayable),
                         OTPayment = SUM(S.OTAmount),
                         OffDayOT = SUM(
-                            CASE WHEN B.EmployeeID IS NOT NULL
+                            CASE WHEN B.Eligible=1 OR (@companyId IS NOT NULL AND B.EmployeeID IS NULL)
                             THEN ROUND(ISNULL(OT.OffDayHours,0)*S.OTRate,0)
                             ELSE 0 END
                         ),
                         ExtraOT = SUM(
-                            CASE WHEN B.EmployeeID IS NOT NULL
+                            CASE WHEN B.Eligible=1 OR (@companyId IS NOT NULL AND B.EmployeeID IS NULL)
                             THEN ROUND(ISNULL(OT.ExtraHours,0)*S.OTRate,0)
                             ELSE 0 END
                         )
                     FROM #Salary S
                     LEFT JOIN
                     (
-                        SELECT DISTINCT EmployeeID
+                        SELECT EmployeeID, Eligible = MAX(CASE WHEN ISNULL(SalaryStatus,0)=0 THEN 1 ELSE 0 END)
                         FROM {DBSource.PDLHRM}.dbo.vw_EmployeeInfo
-                        WHERE ISNULL(SalaryStatus,0)=0
+                        GROUP BY EmployeeID
                     ) B ON B.EmployeeID=S.EmployeeID
                     LEFT JOIN #OT OT ON OT.SalaryYear=S.SalaryYear
                                      AND OT.SalaryMonth=S.SalaryMonth
@@ -327,19 +337,81 @@ namespace ERP_API.Services
                 ORDER BY M.BaseMonth ASC;
                 DROP TABLE IF EXISTS #Last6, #Cycles, #OT, #Salary;";
 
-            return await _context.GetDataAsync<HRMPayrollTrend>(query);
+            return await _context.GetDataAsync<HRMPayrollTrend>(query, new { period, companyId });
         }
 
-        public async Task<List<HRMUnitSummary>> GetUnitWiseSalarySummary()
+        public async Task<List<HRMUnitSummary>> GetUnitWiseSalarySummary(DateTime? period = null)
         {
-            // Employee count and salary are sample values per unit.
             string query = $@"
-                SELECT B.CompanyName, A.UnitID, A.UnitName, 100 AS EmployeeCount, 1000 AS SalaryAmount
-                FROM {DBSource.PDLHRM}..bas_UnitInfo A
-                INNER JOIN {DBSource.PDLHRM}..bas_Company B ON A.CompanyID = B.CompanyID AND B.CompanyID <> 7
-                ORDER BY B.CompanyName, A.UnitID";
+                {MonthlyOvertime(true)}
 
-            return await _context.GetDataAsync<HRMUnitSummary>(query);
+                ;WITH Totals AS
+                (
+                    SELECT C.CompanyID, CompanyName = MAX(C.CompanyName),
+                           U.UnitID, UnitName = MAX(U.UnitName),
+                           EmployeeCount = COUNT(DISTINCT S.EmployeeID),
+                           SalaryAmount = SUM(ISNULL(S.NetPaymentBank,0) + ISNULL(S.NetPaymentCash,0) + X.ExtraPay),
+                           BasicSalary = SUM(ISNULL(S.BasicSalaryBank,0) + ISNULL(S.BasicSalaryCash,0)),
+                           HouseRent = SUM(ISNULL(S.HouseRentBank,0) + ISNULL(S.HouseRentCash,0)),
+                           MedicalAllowance = SUM(ISNULL(S.MedicalAllowanceBank,0) + ISNULL(S.MedicalAllowanceCash,0)),
+                           ConveyanceAllowance = SUM(ISNULL(S.ConveyanceAllowanceBank,0) + ISNULL(S.ConveyanceAllowanceCash,0)),
+                           FoodingAllowance = SUM(ISNULL(S.FoodingAllowanceBank,0) + ISNULL(S.FoodingAllowanceCash,0)),
+                           GrossSalary = SUM(ISNULL(S.GrossSalaryBank,0) + ISNULL(S.GrossSalaryCash,0)),
+                           OTAmount = SUM(ISNULL(S.OTAmount,0)),
+                           OTHours = SUM(ISNULL(S.OTHour,0)),
+                           ExtraOTAmount = SUM(X.ExtraPay),
+                           ExtraOTHours = SUM(X.ExtraHours),
+                           TotalDays = SUM(ISNULL(S.TotalDays,0)),
+                           PresentDays = SUM(ISNULL(S.Present,0) + ISNULL(S.Late,0) + ISNULL(S.EO,0)),
+                           LeaveDays = SUM(ISNULL(S.CL,0) + ISNULL(S.ML,0) + ISNULL(S.EL,0)
+                                         + ISNULL(S.MTL,0) + ISNULL(S.STL,0) + ISNULL(S.SPL,0)
+                                         + ISNULL(S.LWP,0) + ISNULL(S.LWA,0) + ISNULL(S.EXL,0)),
+                           AbsentDays = SUM(ISNULL(S.Absent,0)),
+                           AdvanceDed = SUM(ISNULL(S.AdvanceDed,0)),
+                           AbsentDed = SUM(ISNULL(S.AbsentDed,0)),
+                           LWADed = SUM(ISNULL(S.LWADed,0)),
+                           TaxDed = SUM(ISNULL(S.TaxDed,0)),
+                           LoanDed = SUM(ISNULL(S.LoanDed,0)),
+                           PFDed = SUM(ISNULL(S.PFDed,0)),
+                           Penalti = SUM(ISNULL(S.Penalti,0)),
+                           LateDed = SUM(ISNULL(S.LateDed,0)),
+                           StampFee = SUM(ISNULL(S.StampFee,0)),
+                           EODed = SUM(ISNULL(S.EODed,0))
+                    FROM {DBSource.PDLHRM}.dbo.pay_MonthlySalary S
+                    INNER JOIN {DBSource.PDLHRM}.dbo.bas_UnitInfo U ON U.UnitID = S.UnitID
+                    INNER JOIN {DBSource.PDLHRM}.dbo.bas_Company C ON C.CompanyID = U.CompanyID
+                    LEFT JOIN {DBSource.PDLHRM}.dbo.vw_EmployeeInfo B ON B.EmployeeID = S.EmployeeID
+                    LEFT JOIN #OT O ON O.EmployeeID = S.EmployeeID AND O.UnitID = S.UnitID
+                    CROSS APPLY (
+                        SELECT ExtraPay = CASE WHEN ISNULL(B.SalaryStatus,0) = 0
+                                   THEN ROUND(ISNULL(O.OffDayHours,0) * ISNULL(S.OTRate,0),0)
+                                      + ROUND(ISNULL(O.ExtraHours,0) * ISNULL(S.OTRate,0),0)
+                                   ELSE 0 END,
+                               ExtraHours = CASE WHEN ISNULL(B.SalaryStatus,0) = 0
+                                   THEN ISNULL(O.OffDayHours,0) + ISNULL(O.ExtraHours,0)
+                                   ELSE 0 END
+                    ) X
+                    WHERE S.SalaryYear = @SalaryYear AND S.SalaryMonth = @SalaryMonth
+                      AND S.UnitID NOT IN (2,4,5,7) AND C.CompanyID <> 7
+                    GROUP BY GROUPING SETS ((C.CompanyID, U.UnitID), (C.CompanyID), ())
+                ),
+                UnitCounts AS
+                (
+                    -- Keep distinct headcounts across units before removing the subtotal rows.
+                    SELECT T.*,
+                           CompanyEmployeeCount = MAX(CASE WHEN UnitID IS NULL THEN EmployeeCount END)
+                                                  OVER (PARTITION BY CompanyID),
+                           TotalEmployeeCount = MAX(CASE WHEN CompanyID IS NULL THEN EmployeeCount END) OVER ()
+                    FROM Totals T
+                )
+                SELECT SalaryYear = @SalaryYear, SalaryMonth = @SalaryMonth, MonthName = FORMAT(@BaseMonth,'MMMM yyyy','en-US'), U.*,
+                       LeavePercent = CAST(ROUND(U.LeaveDays * 100.0 / NULLIF(U.TotalDays,0),1) AS decimal(5,1)),
+                       AbsentPercent = CAST(ROUND(U.AbsentDays * 100.0 / NULLIF(U.TotalDays,0),1) AS decimal(5,1))
+                FROM UnitCounts U
+                WHERE U.UnitID IS NOT NULL ORDER BY U.CompanyName, U.UnitID;
+                DROP TABLE IF EXISTS #Cycles, #OT;";
+
+            return await _context.GetDataAsync<HRMUnitSummary>(query, new { period });
         }
     }
 }
