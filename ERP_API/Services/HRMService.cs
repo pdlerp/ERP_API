@@ -32,6 +32,124 @@ namespace ERP_API.Services
             return await _context.GetSingleDataAsync<HRMSalarySummary>(query);
         }
 
+        public async Task<List<HRMPayrollComposition>> GetPayrollComposition()
+        {
+            string query = $@"
+                DECLARE @LastMonth DATE = DATEADD(MONTH,-1,GETDATE());
+                DECLARE @SalaryMonth INT = MONTH(@LastMonth);
+                DECLARE @SalaryYear INT = YEAR(@LastMonth);
+                DECLARE @BaseMonth DATE = DATEFROMPARTS(@SalaryYear,@SalaryMonth,1);
+
+                DROP TABLE IF EXISTS #Cycles, #OT;
+
+                -- Unit salary cycles
+                SELECT UnitID,
+                    DateFrom = CASE UnitID
+                        WHEN 9 THEN DATEADD(DAY,25,DATEADD(MONTH,-1,@BaseMonth))
+                        WHEN 10 THEN DATEADD(DAY,15,DATEADD(MONTH,-1,@BaseMonth))
+                        WHEN 11 THEN DATEADD(DAY,5,@BaseMonth)
+                        ELSE @BaseMonth
+                    END,
+                    DateTo = CASE UnitID
+                        WHEN 9 THEN DATEADD(DAY,24,@BaseMonth)
+                        WHEN 10 THEN DATEADD(DAY,14,@BaseMonth)
+                        WHEN 11 THEN DATEADD(DAY,4,DATEADD(MONTH,1,@BaseMonth))
+                        ELSE EOMONTH(@BaseMonth)
+                    END
+                INTO #Cycles
+                FROM {DBSource.PDLHRM}.dbo.bas_UnitInfo;
+
+                -- Combined off-day OT and extra OT hours
+                SELECT EmployeeID,UnitID,
+                    OffDayHours = SUM(OffDayHours),
+                    ExtraHours = SUM(ExtraHours)
+                INTO #OT
+                FROM
+                (
+                    SELECT a.EmployeeID,a.UnitID,
+                        OffDayHours = CASE
+                            WHEN (ISNULL(a.IsWeekOff,0)=1 AND a.SectionID!=237)
+                              OR (a.UnitID=11 AND a.WorkDay='2026-11-07')
+                            THEN ISNULL(a.OTHourWeekend,0)
+                            ELSE 0
+                        END,
+                        ExtraHours = CASE
+                            WHEN a.UnitID IN (9,10,11)
+                                 AND a.SectionID!=237
+                                 AND a.DesignationID IN (110,116,363)
+                            THEN ISNULL(a.OtHours,0)
+                            WHEN a.UnitID IN (9,10,11)
+                                 AND a.SectionID!=237
+                                 AND a.WorkDay>'2025-09-05'
+                                 AND a.OtHours>3
+                            THEN CAST(a.OtHours-3 AS INT)
+                            WHEN a.UnitID IN (1,20)
+                                 AND a.OtHours>4
+                            THEN CAST(a.OtHours-4 AS INT)
+                            ELSE 0
+                        END
+                    FROM {DBSource.PDLHRM}.dbo.att_DailyAttendance a WITH (NOLOCK)
+                    INNER JOIN #Cycles c ON c.UnitID=a.UnitID
+                        AND a.WorkDay BETWEEN c.DateFrom AND c.DateTo
+
+                    UNION ALL
+
+                    SELECT m.EmployeeID,m.UnitID,0,ISNULL(m.ExtraOTHour,0)
+                    FROM {DBSource.PDLHRM}.dbo.att_ExtraOTHour m WITH (NOLOCK)
+                    INNER JOIN #Cycles c ON c.UnitID=m.UnitID
+                        AND m.WorkDay BETWEEN c.DateFrom AND c.DateTo
+                    WHERE ISNULL(m.IsDeleted,0)=0
+                ) src
+                GROUP BY EmployeeID,UnitID;
+
+                SELECT
+                    SalaryMonth = @SalaryMonth,
+                    SalaryYear = @SalaryYear,
+                    MonthName = FORMAT(@BaseMonth,'MMMM yyyy','en-US'),
+                    v.Category,
+                    v.Amount,
+                    AmountInMillions = CAST(ROUND(v.Amount/1000000.0,2) AS DECIMAL(18,2)),
+                    Percentage = CAST(ISNULL(ROUND((v.Amount*100.0)/
+                        NULLIF(t.TotalNetPayable,0),1),0) AS DECIMAL(9,1)),
+                    t.TotalNetPayable
+                FROM
+                (
+                    SELECT
+                        TotalNetPayable =
+                            SUM(ISNULL(s.NetPaymentBank,0)+ISNULL(s.NetPaymentCash,0))
+                            + SUM(CASE WHEN ISNULL(b.SalaryStatus,0)=0
+                                  THEN ROUND(ISNULL(ot.OffDayHours,0)*ISNULL(s.OTRate,0),0)
+                                     + ROUND(ISNULL(ot.ExtraHours,0)*ISNULL(s.OTRate,0),0)
+                                  ELSE 0 END),
+                        BasicSalary =
+                            SUM(ISNULL(s.NetPaymentBank,0)+ISNULL(s.NetPaymentCash,0))
+                            - SUM(ISNULL(s.OTAmount,0)),
+                        OTPayment = SUM(ISNULL(s.OTAmount,0)),
+                        ExtraOT =
+                            SUM(CASE WHEN ISNULL(b.SalaryStatus,0)=0
+                                THEN ROUND(ISNULL(ot.OffDayHours,0)*ISNULL(s.OTRate,0),0)
+                                   + ROUND(ISNULL(ot.ExtraHours,0)*ISNULL(s.OTRate,0),0)
+                                ELSE 0 END)
+                    FROM {DBSource.PDLHRM}.dbo.pay_MonthlySalary s
+                    LEFT JOIN {DBSource.PDLHRM}.dbo.vw_EmployeeInfo b ON b.EmployeeID=s.EmployeeID
+                    LEFT JOIN #OT ot ON ot.EmployeeID=s.EmployeeID AND ot.UnitID=b.UnitID
+                    WHERE s.SalaryMonth=@SalaryMonth
+                      AND s.SalaryYear=@SalaryYear
+                ) t
+                CROSS APPLY
+                (
+                    VALUES
+                        (1,'Basic Salary',t.BasicSalary),
+                        (2,'OT Payment',t.OTPayment),
+                        (3,'Extra OT',t.ExtraOT)
+                ) v(SL,Category,Amount)
+                ORDER BY v.SL;
+
+                DROP TABLE IF EXISTS #Cycles, #OT;";
+
+            return await _context.GetDataAsync<HRMPayrollComposition>(query);
+        }
+
         public async Task<List<HRMUnitSummary>> GetUnitWiseSalarySummary()
         {
             // Employee count and salary are sample values per unit.

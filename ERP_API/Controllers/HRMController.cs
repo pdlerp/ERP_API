@@ -21,6 +21,12 @@ namespace ERP_API.Controllers
             return data == null ? NotFound(new { error = "No Data Found" }) : Ok(data);
         }
 
+        [HttpGet("getPayrollComposition")]
+        public async Task<IActionResult> GetPayrollComposition()
+        {
+            return Ok(await _service.GetPayrollComposition());
+        }
+
         [HttpGet("getUnitWiseSalarySummary")]
         public async Task<IActionResult> GetUnitWiseSalarySummary()
         {

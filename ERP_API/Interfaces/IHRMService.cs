@@ -5,6 +5,7 @@ namespace ERP_API.Interfaces
     public interface IHRMService
     {
         Task<HRMSalarySummary?> GetSalarySummary();
+        Task<List<HRMPayrollComposition>> GetPayrollComposition();
         Task<List<HRMUnitSummary>> GetUnitWiseSalarySummary();
     }
 }
