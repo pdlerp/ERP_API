@@ -12,6 +12,26 @@ namespace ERP_API.Services
             _context = context;
         }
 
+        public async Task<HRMSalarySummary?> GetSalarySummary()
+        {
+            string query = $@"
+                DECLARE @LastMonth date = DATEADD(MONTH, -1, GETDATE());
+
+                SELECT a.SalaryMonth, a.SalaryYear,
+                    MonthName     = FORMAT(@LastMonth, 'MMMM', 'en-US'),
+                    TotalEmployee = COUNT(DISTINCT a.EmployeeID),
+                    TotalUnit     = COUNT(DISTINCT a.UnitID),
+                    TotalCompany  = COUNT(DISTINCT u.CompanyID),
+                    TotalSalary   = SUM(ISNULL(a.NetPaymentBank, 0) + ISNULL(a.NetPaymentCash, 0))
+                FROM {DBSource.PDLHRM}..pay_MonthlySalary a
+                INNER JOIN {DBSource.PDLHRM}..bas_UnitInfo u ON u.UnitID = a.UnitID
+                WHERE a.SalaryMonth = MONTH(@LastMonth)
+                  AND a.SalaryYear = YEAR(@LastMonth)
+                GROUP BY a.SalaryMonth, a.SalaryYear;";
+
+            return await _context.GetSingleDataAsync<HRMSalarySummary>(query);
+        }
+
         public async Task<List<HRMUnitSummary>> GetUnitWiseSalarySummary()
         {
             // Employee count and salary are sample values per unit.

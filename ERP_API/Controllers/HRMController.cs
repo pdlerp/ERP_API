@@ -14,6 +14,13 @@ namespace ERP_API.Controllers
             _service = service;
         }
 
+        [HttpGet("getSalarySummary")]
+        public async Task<IActionResult> GetSalarySummary()
+        {
+            var data = await _service.GetSalarySummary();
+            return data == null ? NotFound(new { error = "No Data Found" }) : Ok(data);
+        }
+
         [HttpGet("getUnitWiseSalarySummary")]
         public async Task<IActionResult> GetUnitWiseSalarySummary()
         {
