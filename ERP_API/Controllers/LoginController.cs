@@ -9,6 +9,7 @@ namespace ERP_API.Controllers
 {
     [Route("api/erplogin")]
     [ApiController]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public class LoginController : ControllerBase
     {
         private readonly ILoginService _service;
@@ -20,9 +21,17 @@ namespace ERP_API.Controllers
             _service = service;
         }
 
-        [HttpGet]
-        [Route("getloginuser/{username}/{password}/{apkVersion}")]
-        public async Task<IActionResult> GetLoginUserInfo(string username, string password, string apkVersion = "")
+        public sealed record LoginRequest(string Username, string Password);
+
+        [HttpPost("getloginuser/{apkVersion}")]
+        public Task<IActionResult> SignIn([FromBody] LoginRequest request, string apkVersion)
+            => Login(request.Username, request.Password, apkVersion, true);
+
+        [HttpGet("getloginuser/{username}/{password}/{apkVersion}")]
+        public Task<IActionResult> GetLoginUserInfo(string username, string password, string apkVersion = "")
+            => Login(username, password, apkVersion, false);
+
+        private async Task<IActionResult> Login(string username, string password, string apkVersion, bool includeHRM)
         {
             var appVersion = GetAppVersion();
 
@@ -31,7 +40,7 @@ namespace ERP_API.Controllers
                 return NotFound(new { error = "Update your ERP App" });
             }
 
-            var user = await _service.GetLoginUserInfo(username, password);
+            var user = await _service.GetLoginUserInfo(username, password, includeHRM);
 
             if (user == null)
             {

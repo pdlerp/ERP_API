@@ -1,10 +1,13 @@
 using ERP_API.Interfaces;
+using ERP_API.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace ERP_API.Controllers
 {
     [Route("api/hrm")]
     [ApiController]
+    [ServiceFilter(typeof(HRMAccess))]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public class HRMController : ControllerBase
     {
         private readonly IHRMService _service;

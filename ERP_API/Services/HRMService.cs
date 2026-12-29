@@ -12,6 +12,20 @@ namespace ERP_API.Services
             _context = context;
         }
 
+        public async Task<bool> CanAccessHRM(int userId, int employeeId)
+        {
+            string query = $@"
+                SELECT TOP (1) A.UserID
+                FROM {DBSource.ERPUSERDB}..UserList A
+                INNER JOIN {DBSource.ERPUSERDB}..ProjectPermission B ON A.UserID = B.UserID AND B.IsActive = 1
+                INNER JOIN {DBSource.ERPUSERDB}..UserRolePermission C ON B.ProjectID = C.ProjectID AND A.UserID = C.UserID
+                WHERE A.UserID = @userId AND A.EmployeeID = @employeeId AND A.IsActive = 1
+                  AND B.ProjectID = 3 AND C.UserRoleID = 1
+                  AND A.EmployeeID IN (226, 228, 229, 238)";
+
+            return await _context.GetSingleDataAsync<UserList>(query, new { userId, employeeId }) != null;
+        }
+
         public async Task<HRMSalarySummary?> GetSalarySummary(DateTime? period = null)
         {
             string query = $@"

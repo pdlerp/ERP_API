@@ -39,6 +39,7 @@ namespace ERP_API.Models
         public string Image64 { get { return EmpPhoto != null ? Convert.ToBase64String(EmpPhoto) : null; } }
 
         public string AppVersion { get; set; }
+        public string? HRMToken { get; set; }
         public int IsAllowHRMApp { get; set; }
         public int? EmployeeTypeID { get; set; }
 
