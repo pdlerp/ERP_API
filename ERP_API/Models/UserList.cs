@@ -40,6 +40,7 @@ namespace ERP_API.Models
 
         public string AppVersion { get; set; }
         public string? HRMToken { get; set; }
+        public string? GarmentsToken { get; set; }
         public int IsAllowHRMApp { get; set; }
         public int? EmployeeTypeID { get; set; }
 

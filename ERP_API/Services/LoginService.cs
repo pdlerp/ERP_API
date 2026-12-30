@@ -7,11 +7,13 @@ namespace ERP_API.Services
     {
         private readonly DapperContext<UserList> _context;
         private readonly HRMAccess _hrmAccess;
+        private readonly GarmentsAccess _garmentsAccess;
 
-        public LoginService(DapperContext<UserList> context, HRMAccess hrmAccess)
+        public LoginService(DapperContext<UserList> context, HRMAccess hrmAccess, GarmentsAccess garmentsAccess)
         {
             _context = context;
             _hrmAccess = hrmAccess;
+            _garmentsAccess = garmentsAccess;
         }
 
         public async Task<UserList> GetLoginUserInfo(string username, string password, bool includeHRM = false)
@@ -54,7 +56,10 @@ namespace ERP_API.Services
                 return new UserList { Message = "User Not Found!" };
 
             if (includeHRM && !legacyLogin)
+            {
                 userData.HRMToken = await _hrmAccess.IssueAsync(userData);
+                userData.GarmentsToken = _garmentsAccess.Issue(userData);
+            }
 
             return userData;
         }

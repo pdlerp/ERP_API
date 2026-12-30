@@ -10,6 +10,8 @@ namespace ERP_API.Models
         {
             services.AddScoped<ILoginService, LoginService>();
             services.AddScoped<IDenimFabricService, DenimFabricService>();
+            services.AddScoped<IGarmentsService, GarmentsService>();
+            services.AddScoped<GarmentsAccess>();
             services.AddScoped<IHRMService, HRMService>();
             services.AddDataProtection();
             services.AddScoped<HRMAccess>();
