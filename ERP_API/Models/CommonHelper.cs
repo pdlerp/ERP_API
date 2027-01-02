@@ -36,6 +36,7 @@ namespace ERP_API.Models
         public const string PDLERP = "PDLERP";
         public const string PDLHRM = "PDLHRM";
         public const string PDLGMT = "PDLGMT";
+        public const string BTLERP = "BTLERP";
         public const string ERPUSERDB = "ERPUSERDB";
     }
     #endregion Static Class

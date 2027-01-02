@@ -8,12 +8,14 @@ namespace ERP_API.Services
         private readonly DapperContext<UserList> _context;
         private readonly HRMAccess _hrmAccess;
         private readonly GarmentsAccess _garmentsAccess;
+        private readonly BTLAccess _btlAccess;
 
-        public LoginService(DapperContext<UserList> context, HRMAccess hrmAccess, GarmentsAccess garmentsAccess)
+        public LoginService(DapperContext<UserList> context, HRMAccess hrmAccess, GarmentsAccess garmentsAccess, BTLAccess btlAccess)
         {
             _context = context;
             _hrmAccess = hrmAccess;
             _garmentsAccess = garmentsAccess;
+            _btlAccess = btlAccess;
         }
 
         public async Task<UserList> GetLoginUserInfo(string username, string password, bool includeHRM = false)
@@ -59,6 +61,7 @@ namespace ERP_API.Services
             {
                 userData.HRMToken = await _hrmAccess.IssueAsync(userData);
                 userData.GarmentsToken = _garmentsAccess.Issue(userData);
+                userData.BTLToken = _btlAccess.Issue(userData);
             }
 
             return userData;

@@ -30,7 +30,10 @@ namespace ERP_API.Services
                         @FabricStoreReceiveTodayDay INT,
                         @FabricStoreDeliveryPreviousDay INT,
                         @FabricStoreDeliveryTodayDay INT,
-                        @FabricStoreDeliveryMonthly INT;
+                        @FabricStoreDeliveryMonthly INT,
+                        @FabricStockDate DATE,
+                        @TotalFabricStockYds DECIMAL(18, 2),
+                        @TotalFabricStockRolls INT;
 
                 -- Inspection Production
                 SELECT
@@ -61,7 +64,15 @@ namespace ERP_API.Services
                 AND A.D_CHALLANDATE >= CASE WHEN @PreviousDate < @MonthStart THEN @PreviousDate ELSE @MonthStart END
                 AND A.D_CHALLANDATE < @NextMonthStart;
 
-                -- Single API response for all four dashboard cards
+                -- Latest saved Fabric Stock Summary balance.
+                SELECT TOP (1)
+                    @FabricStockDate = TRY_CONVERT(DATE, [Date]),
+                    @TotalFabricStockYds = BalLengthYds,
+                    @TotalFabricStockRolls = BalTotalRoll
+                FROM {DBSource.PDLERP}..FS_FABRIC_DELIVERY_DATE_WISE_HISTORY
+                WHERE TRY_CONVERT(DATE, [Date]) <= @ReportDate
+                ORDER BY TRY_CONVERT(DATE, [Date]) DESC;
+
                 SELECT
                     ISNULL(@InspectionPreviousDay,0) AS InspectionYesterday,
                     ISNULL(@InspectionTodayDay,0) AS InspectionToday,
@@ -69,7 +80,10 @@ namespace ERP_API.Services
                     ISNULL(@FabricStoreReceiveTodayDay,0) AS ReceiveToday,
                     ISNULL(@FabricStoreDeliveryPreviousDay,0) AS DeliveryYesterday,
                     ISNULL(@FabricStoreDeliveryTodayDay,0) AS DeliveryToday,
-                    ISNULL(@FabricStoreDeliveryMonthly,0) AS DeliveryCurrentMonth;
+                    ISNULL(@FabricStoreDeliveryMonthly,0) AS DeliveryCurrentMonth,
+                    @FabricStockDate AS FabricStockDate,
+                    @TotalFabricStockYds AS TotalFabricStockYds,
+                    @TotalFabricStockRolls AS TotalFabricStockRolls;
             ";
 
             return await _context.GetSingleDataAsync<DenimFabricSummary>(strQuery);

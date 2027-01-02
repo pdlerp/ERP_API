@@ -9,5 +9,8 @@ namespace ERP_API.Models
         public int DeliveryYesterday { get; set; }
         public int DeliveryToday { get; set; }
         public int DeliveryCurrentMonth { get; set; }
+        public DateTime? FabricStockDate { get; set; }
+        public decimal? TotalFabricStockYds { get; set; }
+        public int? TotalFabricStockRolls { get; set; }
     }
 }
